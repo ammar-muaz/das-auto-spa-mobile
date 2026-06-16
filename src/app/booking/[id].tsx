@@ -6,6 +6,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -15,11 +16,11 @@ import {
   View,
   useColorScheme,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SafeAreaView } from '@/components/safe-area';
+import { MiniCalendar } from '@/components/mini-calendar';
 import { StatusBadge } from '@/components/status-badge';
-
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
 import {
   canScheduleReminders,
   cancelBookingReminders,
@@ -31,23 +32,97 @@ import {
 import { supabase } from '@/lib/supabase';
 import { BookingRow, BookingStatus } from '@/types';
 
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
+
 const ACTIVE_STATUSES: BookingStatus[] = [
   'Pending', 'Confirmed', 'Assigned', 'En Route', 'In Progress', 'Completion Pending',
 ];
 
+const RESCHEDULABLE_STATUSES: BookingStatus[] = ['Pending', 'Confirmed', 'Assigned'];
+
 const STATUS_STEPS: BookingStatus[] = [
   'Pending', 'Confirmed', 'Assigned', 'En Route', 'In Progress', 'Completion Pending', 'Completed',
 ];
+
+const TIME_SLOTS = [
+  '08:00 AM - 09:00 AM',
+  '09:00 AM - 10:00 AM',
+  '10:00 AM - 11:00 AM',
+  '11:00 AM - 12:00 PM',
+  '12:00 PM - 01:00 PM',
+  '01:00 PM - 02:00 PM',
+  '02:00 PM - 03:00 PM',
+  '03:00 PM - 04:00 PM',
+  '04:00 PM - 05:00 PM',
+  '05:00 PM - 06:00 PM',
+];
+
+function getMinDate() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function getMaxDate() {
+  const d = new Date();
+  d.setDate(d.getDate() + 60);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function isSlotTooSoon(slot: string, selectedDate: string): boolean {
+  const today = new Date();
+  const todayStr = today.toISOString().split('T')[0];
+  if (selectedDate !== todayStr) return false;
+  const startStr = slot.split(' - ')[0].trim();
+  const [timePart, period] = startStr.split(' ');
+  const [h, m] = timePart.split(':').map(Number);
+  let hour = h;
+  if (period === 'PM' && h !== 12) hour += 12;
+  if (period === 'AM' && h === 12) hour = 0;
+  const slotTime = new Date();
+  slotTime.setHours(hour, m, 0, 0);
+  return today >= new Date(slotTime.getTime() - 60 * 60 * 1000);
+}
 
 interface Review {
   rating: number;
   comment: string | null;
 }
 
+function getReminderKeys(booking: BookingRow) {
+  return Array.from(new Set([
+    booking.booking_id,
+    booking.id,
+    booking.id.slice(0, 8).toUpperCase(),
+  ].filter(Boolean)));
+}
+
+async function patchCustomerBooking(payloads: Record<string, unknown>[]) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const token = session?.access_token;
+  if (!token) throw new Error('Not authenticated');
+
+  let lastError = 'Request failed';
+  for (const payload of payloads) {
+    const res = await fetch(`${API_URL}/api/customer/bookings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+
+    if (res.ok) return;
+    lastError = await res.text().catch(() => res.statusText);
+  }
+
+  throw new Error(lastError);
+}
+
 export default function BookingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const isDark = useColorScheme() === 'dark';
+  const insets = useSafeAreaInsets();
   const dimColor = isDark ? '#b8b8b8' : '#717182';
   const inkColor = isDark ? '#e2e2e2' : '#111827';
 
@@ -66,6 +141,12 @@ export default function BookingDetailScreen() {
   const [reminderOn, setReminderOn] = useState(false);
   const [reminderToggling, setReminderToggling] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleSlot, setRescheduleSlot] = useState('');
+  const [rescheduleBookedSlots, setRescheduleBookedSlots] = useState<Set<string>>(new Set());
+  const [rescheduleLoadingSlots, setRescheduleLoadingSlots] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -118,12 +199,46 @@ export default function BookingDetailScreen() {
   }, [booking?.id, booking?.status]);
 
   useEffect(() => {
-    if (!booking?.booking_id) return;
+    if (!booking) return;
     getRemindersEnabled().then(enabled => {
       setRemindersEnabledState(enabled);
-      if (enabled) hasReminder(booking.booking_id).then(setReminderOn);
+      if (enabled) {
+        Promise
+          .all(getReminderKeys(booking).map(key => hasReminder(key)))
+          .then(results => setReminderOn(results.some(Boolean)));
+      } else {
+        setReminderOn(false);
+      }
     });
-  }, [booking?.booking_id]);
+  }, [booking]);
+
+  useEffect(() => {
+    if (!rescheduleOpen || !rescheduleDate || !booking?.id) {
+      setRescheduleBookedSlots(new Set());
+      return;
+    }
+
+    let cancelled = false;
+    setRescheduleLoadingSlots(true);
+    supabase
+      .from('bookings')
+      .select('id, time_slot')
+      .eq('scheduled_date', rescheduleDate)
+      .neq('status', 'Cancelled')
+      .then(({ data }) => {
+        if (cancelled) return;
+        const booked = new Set<string>(
+          (data ?? [])
+            .filter((r: { id: string; time_slot: string }) => r.id !== booking.id)
+            .map((r: { id: string; time_slot: string }) => r.time_slot)
+        );
+        setRescheduleBookedSlots(booked);
+        if (rescheduleSlot && booked.has(rescheduleSlot)) setRescheduleSlot('');
+        setRescheduleLoadingSlots(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [rescheduleOpen, rescheduleDate, rescheduleSlot, booking?.id]);
 
   async function handleToggleReminder(value: boolean) {
     if (!booking || reminderToggling) return;
@@ -142,30 +257,98 @@ export default function BookingDetailScreen() {
         setReminderOn(true);
       }
     } else {
-      await cancelBookingReminders(booking.booking_id);
+      await Promise.all(getReminderKeys(booking).map(key => cancelBookingReminders(key)));
       setReminderOn(false);
     }
     setReminderToggling(false);
   }
 
+  function openReschedule() {
+    if (!booking) return;
+    setRescheduleDate('');
+    setRescheduleSlot('');
+    setRescheduleBookedSlots(new Set());
+    setRescheduleOpen(true);
+  }
+
+  async function handleReschedule() {
+    if (!booking || !rescheduleDate || !rescheduleSlot || rescheduling) return;
+    if (rescheduleDate === booking.scheduled_date && rescheduleSlot === booking.time_slot) {
+      Alert.alert('Choose another slot', 'Please select a different date or time.');
+      return;
+    }
+
+    setRescheduling(true);
+    try {
+      await patchCustomerBooking([
+        {
+          action: 'reschedule',
+          id: booking.id,
+          scheduledDate: rescheduleDate,
+          timeSlot: rescheduleSlot,
+          scheduled_date: rescheduleDate,
+          time_slot: rescheduleSlot,
+        },
+        {
+          action: 'updateSchedule',
+          id: booking.id,
+          scheduledDate: rescheduleDate,
+          timeSlot: rescheduleSlot,
+          scheduled_date: rescheduleDate,
+          time_slot: rescheduleSlot,
+        },
+        {
+          id: booking.id,
+          scheduledDate: rescheduleDate,
+          timeSlot: rescheduleSlot,
+          scheduled_date: rescheduleDate,
+          time_slot: rescheduleSlot,
+        },
+      ]);
+    } catch {
+      setRescheduling(false);
+      Alert.alert('Error', 'Could not reschedule booking.');
+      return;
+    }
+
+    if (reminderOn) {
+      await Promise.all(getReminderKeys(booking).map(key => cancelBookingReminders(key)));
+      const ok = await scheduleBookingReminders(booking.booking_id, rescheduleDate, rescheduleSlot, booking.service_name);
+      setReminderOn(ok);
+    }
+
+    setBooking(prev => prev ? { ...prev, scheduled_date: rescheduleDate, time_slot: rescheduleSlot } : prev);
+    setRescheduling(false);
+    setRescheduleOpen(false);
+    Alert.alert('Booking rescheduled', 'Your booking date and time have been updated.');
+  }
+
   async function handleCancel() {
-    Alert.alert('Cancel Booking', 'Are you sure you want to cancel this booking?', [
-      { text: 'No', style: 'cancel' },
+    Alert.alert('Are you sure?', 'Do you want to cancel this booking?', [
+      { text: 'Keep Booking', style: 'cancel' },
       {
-        text: 'Cancel Booking',
+        text: 'Yes, Cancel',
         style: 'destructive',
         onPress: async () => {
           setCancelling(true);
-          const { error } = await supabase
-            .from('bookings')
-            .update({ status: 'Cancelled' })
-            .eq('id', id);
-          setCancelling(false);
-          if (error) {
+          try {
+            await patchCustomerBooking([
+              { action: 'cancel', id },
+              { action: 'cancelBooking', id },
+              { action: 'updateStatus', id, status: 'Cancelled' },
+              { id, status: 'Cancelled' },
+            ]);
+          } catch {
+            setCancelling(false);
             Alert.alert('Error', 'Could not cancel booking.');
-          } else {
-            setBooking(prev => prev ? { ...prev, status: 'Cancelled' } : prev);
+            return;
           }
+
+          setCancelling(false);
+          if (booking) await Promise.all(getReminderKeys(booking).map(key => cancelBookingReminders(key)));
+          setBooking(prev => prev ? { ...prev, status: 'Cancelled' } : prev);
+          setReminderOn(false);
+          Alert.alert('Booking cancelled', 'Your booking has been cancelled.');
         },
       },
     ]);
@@ -211,6 +394,12 @@ export default function BookingDetailScreen() {
 
   const isActive = ACTIVE_STATUSES.includes(booking.status);
   const isCompleted = booking.status === 'Completed';
+  const canReschedule = RESCHEDULABLE_STATUSES.includes(booking.status);
+  const rescheduleValid = Boolean(
+    rescheduleDate &&
+    rescheduleSlot &&
+    (rescheduleDate !== booking.scheduled_date || rescheduleSlot !== booking.time_slot)
+  );
   const currentStepIndex = STATUS_STEPS.indexOf(booking.status);
 
   return (
@@ -418,7 +607,9 @@ export default function BookingDetailScreen() {
                 ))}
               </View>
               {review.comment ? (
-                <Text className="text-[15px] text-ink dark:text-ink-dk italic">"{review.comment}"</Text>
+                <Text className="text-[15px] text-ink dark:text-ink-dk italic">
+                  {review.comment}
+                </Text>
               ) : null}
               <Text className="text-xs text-dim dark:text-dim-dk">Thank you for your feedback!</Text>
             </View>
@@ -508,6 +699,15 @@ export default function BookingDetailScreen() {
           </View>
         )}
 
+        {/* Reschedule button */}
+        {canReschedule && (
+          <Pressable
+            className="bg-muted dark:bg-muted-dk rounded-2xl py-4 items-center active:opacity-75"
+            onPress={openReschedule}>
+            <Text className="text-ink dark:text-ink-dk text-base font-bold">Reschedule Booking</Text>
+          </Pressable>
+        )}
+
         {/* Cancel button */}
         {isActive && (
           <Pressable
@@ -523,6 +723,120 @@ export default function BookingDetailScreen() {
         <View style={{ height: 40 }} />
       </ScrollView>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={rescheduleOpen}
+        animationType="slide"
+        transparent
+        presentationStyle="overFullScreen"
+        onRequestClose={() => setRescheduleOpen(false)}>
+        <View className="flex-1 justify-end bg-black/40">
+          <Pressable className="flex-1" onPress={() => setRescheduleOpen(false)} />
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ maxHeight: '86%' }}>
+            <View
+              className="bg-canvas dark:bg-canvas-dk rounded-t-[28px] px-5 pt-5 gap-4"
+              style={{ maxHeight: '100%', paddingBottom: Math.max(insets.bottom, 12) + 12 }}>
+              <View className="flex-row items-center justify-between">
+                <View>
+                  <Text className="text-[20px] font-black text-ink dark:text-ink-dk">Reschedule Booking</Text>
+                  <Text className="text-xs text-dim dark:text-dim-dk mt-1">
+                    Current: {booking.scheduled_date} · {booking.time_slot}
+                  </Text>
+                </View>
+                <Pressable
+                  className="w-10 h-10 rounded-full bg-surface dark:bg-surface-dk items-center justify-center active:opacity-75"
+                  onPress={() => setRescheduleOpen(false)}>
+                  <Ionicons name="close" size={22} color={inkColor} />
+                </Pressable>
+              </View>
+
+              <ScrollView
+                style={{ flexShrink: 1 }}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ gap: 16, paddingBottom: 4 }}>
+                <View className="gap-2">
+                  <Text className="text-[15px] font-bold text-ink dark:text-ink-dk">Select New Date</Text>
+                  <MiniCalendar
+                    value={rescheduleDate}
+                    onChange={date => {
+                      setRescheduleDate(date);
+                      setRescheduleSlot('');
+                    }}
+                    minDate={getMinDate()}
+                    maxDate={getMaxDate()}
+                    accentColor={isDark ? '#e2e2e2' : '#030213'}
+                    textColor={isDark ? '#e2e2e2' : '#030213'}
+                    bgColor={isDark ? '#2b2b2b' : '#f3f3f5'}
+                    mutedColor={isDark ? '#777' : '#9ca3af'}
+                  />
+                  <Text className="text-xs text-dim dark:text-dim-dk">
+                    Past dates are unavailable. Select your current date to choose a different time.
+                  </Text>
+                </View>
+
+                {rescheduleDate ? (
+                  <View className="gap-2.5">
+                    <View className="flex-row items-center gap-2">
+                      <Text className="text-[15px] font-bold text-ink dark:text-ink-dk">Select New Time</Text>
+                      {rescheduleLoadingSlots && <ActivityIndicator size="small" color={inkColor} />}
+                    </View>
+
+                    <View className="gap-2">
+                      {TIME_SLOTS.map(slot => {
+                        const isBooked = rescheduleBookedSlots.has(slot);
+                        const tooSoon = isSlotTooSoon(slot, rescheduleDate);
+                        const isCurrentSlot = rescheduleDate === booking.scheduled_date && slot === booking.time_slot;
+                        const isActiveSlot = slot === rescheduleSlot;
+                        const disabled = isBooked || tooSoon || isCurrentSlot || rescheduleLoadingSlots;
+
+                        return (
+                          <Pressable
+                            key={slot}
+                            className={`rounded-xl px-4 flex-row items-center justify-between border-2 ${
+                              isActiveSlot
+                                ? 'bg-muted dark:bg-muted-dk border-ink dark:border-ink-dk'
+                                : 'bg-surface dark:bg-surface-dk border-transparent'
+                            } ${disabled ? 'opacity-40' : 'active:opacity-75'}`}
+                            style={{ paddingVertical: 13 }}
+                            onPress={() => !disabled && setRescheduleSlot(slot)}
+                            disabled={disabled}>
+                            <Text className={`text-[15px] font-semibold ${isActiveSlot ? 'text-ink dark:text-ink-dk' : 'text-dim dark:text-dim-dk'}`}>
+                              {slot}
+                            </Text>
+                            {isActiveSlot ? (
+                              <View className="w-5 h-5 rounded-full bg-ink dark:bg-ink-dk items-center justify-center">
+                                <Ionicons name="checkmark" size={11} color={isDark ? '#111827' : '#fff'} />
+                              </View>
+                            ) : null}
+                            {(isBooked || tooSoon || isCurrentSlot) && !isActiveSlot ? (
+                              <Text className="text-[11px] font-bold text-[#E74C3C]">Unavailable</Text>
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+              </ScrollView>
+
+              <View className="pt-3 border-t border-edge dark:border-edge-dk">
+                <Pressable
+                  className={`rounded-2xl py-4 items-center ${rescheduleValid && !rescheduling ? 'bg-ink dark:bg-ink-dk active:opacity-75' : 'bg-surface dark:bg-surface-dk'}`}
+                  onPress={handleReschedule}
+                  disabled={!rescheduleValid || rescheduling}>
+                  {rescheduling ? (
+                    <ActivityIndicator color={isDark ? '#111827' : '#fff'} />
+                  ) : (
+                    <Text className={`text-base font-bold ${rescheduleValid ? 'text-canvas dark:text-canvas-dk' : 'text-dim dark:text-dim-dk'}`}>
+                      Save New Schedule
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

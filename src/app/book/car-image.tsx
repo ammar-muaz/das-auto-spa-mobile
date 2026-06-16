@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -19,6 +20,8 @@ import { supabase } from '@/lib/supabase';
 type DirtLevel = 'Clean' | 'Moderate' | 'Very Dirty';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
+const MAX_ANALYSIS_IMAGE_DIMENSION = 1280;
+const ANALYSIS_IMAGE_QUALITY = 0.68;
 
 const DIRT_CONFIG: Record<DirtLevel, {
   bg: string; border: string; titleColor: string;
@@ -53,30 +56,73 @@ export default function CarImageScreen() {
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [imageType, setImageType] = useState('image/jpeg');
   const [analyzing, setAnalyzing] = useState(false);
+  const [preparingImage, setPreparingImage] = useState(false);
   const [result, setResult] = useState<DirtLevel | null>((draft.aiAnalysis?.dirtLevel as DirtLevel) ?? null);
   const [error, setError] = useState('');
   async function launchGallery() {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) return;
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
     if (res.canceled || !res.assets?.[0]) return;
-    applyAsset(res.assets[0]);
+    await applyAsset(res.assets[0]);
   }
 
   async function launchCamera() {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) return;
-    const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
+    const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 });
     if (res.canceled || !res.assets?.[0]) return;
-    applyAsset(res.assets[0]);
+    await applyAsset(res.assets[0]);
   }
 
-  function applyAsset(asset: ImagePicker.ImagePickerAsset) {
-    setImageUri(asset.uri);
-    setImageBase64(asset.base64 ?? null);
-    setImageType(asset.mimeType ?? 'image/jpeg');
+  async function applyAsset(asset: ImagePicker.ImagePickerAsset) {
+    setPreparingImage(true);
     setResult(null);
     setError('');
+    try {
+      const longestSide = Math.max(asset.width, asset.height);
+      const resizeAction = longestSide > MAX_ANALYSIS_IMAGE_DIMENSION
+        ? asset.width >= asset.height
+          ? { resize: { width: MAX_ANALYSIS_IMAGE_DIMENSION } }
+          : { resize: { height: MAX_ANALYSIS_IMAGE_DIMENSION } }
+        : null;
+      const compressed = await ImageManipulator.manipulateAsync(
+        asset.uri,
+        resizeAction ? [resizeAction] : [],
+        {
+          base64: true,
+          compress: ANALYSIS_IMAGE_QUALITY,
+          format: ImageManipulator.SaveFormat.JPEG,
+        },
+      );
+
+      if (!compressed.base64) throw new Error('Unable to prepare image for analysis.');
+
+      setImageUri(compressed.uri);
+      setImageBase64(compressed.base64);
+      setImageType('image/jpeg');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Unable to prepare image for analysis.';
+      setImageUri(null);
+      setImageBase64(null);
+      setError(msg);
+    } finally {
+      setPreparingImage(false);
+    }
+  }
+
+  async function readJsonResponse(res: Response) {
+    const text = await res.text();
+    if (!text) return {};
+
+    try {
+      return JSON.parse(text);
+    } catch {
+      const message = res.ok
+        ? 'Analysis returned an invalid response. Please try again.'
+        : text.slice(0, 140) || 'Analysis failed. Please try again.';
+      throw new Error(message);
+    }
   }
 
   function removeImage() {
@@ -102,7 +148,7 @@ export default function CarImageScreen() {
         },
         body: JSON.stringify({ imageBase64, mediaType: imageType }),
       });
-      const json = await res.json();
+      const json = await readJsonResponse(res);
       if (!res.ok) throw new Error(json.error ?? 'Analysis failed');
       if (json.isCar === false)
         throw new Error('No car detected. Please upload a clear photo of your vehicle.');
@@ -168,7 +214,9 @@ export default function CarImageScreen() {
         <View style={{ backgroundColor: '#faf5ff', borderWidth: 1, borderColor: '#e9d5ff', borderRadius: 16, padding: 16, gap: 8 }}>
           <Text style={{ fontSize: 14, fontWeight: '700', color: '#581c87' }}>How it works</Text>
           <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 13, color: '#7e22ce', lineHeight: 20 }}>• Upload a clear photo of your vehicle's exterior.</Text>
+            <Text style={{ fontSize: 13, color: '#7e22ce', lineHeight: 20 }}>
+              {"• Upload a clear photo of your vehicle's exterior."}
+            </Text>
             <Text style={{ fontSize: 13, color: '#7e22ce', lineHeight: 20 }}>• Our AI detects the dirt level.</Text>
             <Text style={{ fontSize: 13, color: '#7e22ce', lineHeight: 20 }}>• Get a personalized package recommendation instantly.</Text>
           </View>
@@ -253,11 +301,13 @@ export default function CarImageScreen() {
               justifyContent: 'center', gap: 8,
             }}
             onPress={handleAnalyze}
-            disabled={analyzing}>
-            {analyzing ? (
+            disabled={analyzing || preparingImage}>
+            {analyzing || preparingImage ? (
               <>
                 <ActivityIndicator color="#6b7280" size="small" />
-                <Text style={{ color: '#6b7280', fontSize: 16, fontWeight: '700' }}>AI is analyzing...</Text>
+                <Text style={{ color: '#6b7280', fontSize: 16, fontWeight: '700' }}>
+                  {preparingImage ? 'Preparing image...' : 'AI is analyzing...'}
+                </Text>
               </>
             ) : (
               <>
@@ -331,10 +381,10 @@ export default function CarImageScreen() {
             borderWidth: 1, borderColor: isDark ? '#3a3a4a' : '#f3f4f6',
             borderRadius: 16, paddingVertical: 16,
             alignItems: 'center',
-            opacity: analyzing ? 0.5 : 1,
+            opacity: analyzing || preparingImage ? 0.5 : 1,
           }}
           onPress={handleSkip}
-          disabled={analyzing}>
+          disabled={analyzing || preparingImage}>
           <Text style={{ color: isDark ? '#b0b0b8' : '#4b5563', fontSize: 15, fontWeight: '700' }}>
             Skip AI & Choose Package Manually
           </Text>

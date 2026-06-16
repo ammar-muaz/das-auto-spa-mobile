@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   Text,
@@ -18,6 +20,11 @@ import { supabase } from '@/lib/supabase';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
 
+function extensionForMimeType(mimeType: string) {
+  if (mimeType === 'application/pdf') return 'pdf';
+  return 'jpg';
+}
+
 export default function ConfirmScreen() {
   const router = useRouter();
   const { profile } = useAuth();
@@ -31,13 +38,30 @@ export default function ConfirmScreen() {
   async function uploadPaymentProof(): Promise<string | null> {
     if (!paymentProof) return null;
     try {
-      const response = await fetch(paymentProof.uri);
-      const blob = await response.blob();
-      const ext = paymentProof.mimeType === 'application/pdf' ? 'pdf' : 'jpg';
+      let uploadUri = paymentProof.uri;
+      let uploadMimeType = paymentProof.mimeType;
+
+      if (paymentProof.mimeType.startsWith('image/')) {
+        const preparedImage = await ImageManipulator.manipulateAsync(
+          paymentProof.uri,
+          [],
+          { compress: 0.9, format: ImageManipulator.SaveFormat.JPEG }
+        );
+        uploadUri = preparedImage.uri;
+        uploadMimeType = 'image/jpeg';
+      }
+
+      const response = await fetch(uploadUri);
+      if (!response.ok) return null;
+
+      const fileBody = await response.arrayBuffer();
+      if (fileBody.byteLength === 0) return null;
+
+      const ext = extensionForMimeType(uploadMimeType);
       const fileName = `${profile!.id}-${Date.now()}.${ext}`;
       const { error } = await supabase.storage
         .from('receipts')
-        .upload(fileName, blob, { contentType: paymentProof.mimeType, upsert: false });
+        .upload(fileName, fileBody, { contentType: uploadMimeType, upsert: false });
       if (error) return null;
       const { data } = supabase.storage.from('receipts').getPublicUrl(fileName);
       return data.publicUrl;
@@ -64,6 +88,12 @@ export default function ConfirmScreen() {
       ? await uploadPaymentProof()
       : null;
 
+    if (paymentMethod === 'online_banking' && !paymentProofUrl) {
+      Alert.alert('Upload failed', 'Could not upload your payment proof. Please try again before confirming.');
+      setSubmitting(false);
+      return;
+    }
+
     try {
       const res = await fetch(`${API_URL}/api/customer/bookings`, {
         method: 'POST',
@@ -82,6 +112,7 @@ export default function ConfirmScreen() {
           specialInstructions: specialInstructions || null,
           customerName: profile.fullName,
           paymentReceiptUrl: paymentProofUrl ?? null,
+          payment_receipt_url: paymentProofUrl ?? null,
         }),
       });
 
@@ -93,12 +124,13 @@ export default function ConfirmScreen() {
         return;
       }
 
-      const bookingRef = json.booking?.booking_ref ?? json.booking?.id?.slice(0, 8).toUpperCase() ?? 'N/A';
+      const bookingRef = json.booking?.booking_id ?? json.booking?.booking_ref ?? json.booking?.id?.slice(0, 8).toUpperCase() ?? 'N/A';
       resetDraft();
       router.replace({
         pathname: '/book/success',
         params: {
           bookingRef,
+          bookingId: json.booking?.id ?? '',
           service: service.name,
           date: schedule.date,
           timeSlot: schedule.timeSlot,

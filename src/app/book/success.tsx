@@ -40,6 +40,7 @@ export default function BookingSuccessScreen() {
 
   const params = useLocalSearchParams<{
     bookingRef: string;
+    bookingId?: string;
     service: string;
     date: string;
     timeSlot: string;
@@ -57,6 +58,7 @@ export default function BookingSuccessScreen() {
   const [remindersEnabled, setRemindersEnabledState] = useState(false);
   const [reminderOn, setReminderOn] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const reminderKey = params.bookingRef;
 
   useEffect(() => {
     Animated.sequence([
@@ -65,8 +67,8 @@ export default function BookingSuccessScreen() {
     ]).start();
     getRemindersEnabled().then(enabled => {
       setRemindersEnabledState(enabled);
-      if (enabled && params.bookingRef) {
-        hasReminder(params.bookingRef).then(setReminderOn);
+      if (enabled && reminderKey) {
+        hasReminder(reminderKey).then(setReminderOn);
       }
     });
   }, []);
@@ -81,14 +83,14 @@ export default function BookingSuccessScreen() {
         setToggling(false);
         return;
       }
-      const ok = await scheduleBookingReminders(params.bookingRef, params.date, params.timeSlot, params.service);
+      const ok = await scheduleBookingReminders(reminderKey, params.date, params.timeSlot, params.service);
       if (!ok) {
         Alert.alert('Cannot Schedule', 'This booking time has already passed.');
       } else {
         setReminderOn(true);
       }
     } else {
-      await cancelBookingReminders(params.bookingRef);
+      await cancelBookingReminders(reminderKey);
       setReminderOn(false);
     }
     setToggling(false);

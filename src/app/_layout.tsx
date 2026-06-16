@@ -15,6 +15,8 @@ import { BookingDraftProvider } from '@/context/booking-draft';
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
   }),
@@ -50,9 +52,10 @@ function InitialLayout() {
     const inAppGroup     = segments[0] === '(app)';
     const inOnboarding   = segments[0] === 'onboarding';
     const inWelcome      = segments[0] === 'welcome';
+    const inRegisterSuccess = segments[0] === 'register-success';
 
     if (!session) {
-      if (inWelcome) return;
+      if (inWelcome || inRegisterSuccess) return;
       if (!welcomeShown) {
         welcomeShown = true;
         router.replace('/welcome');
@@ -67,6 +70,7 @@ function InitialLayout() {
     if (!profile) return;
 
     const isProvider = profile.role === 'serviceProvider';
+    if (inRegisterSuccess) return;
 
     if (inAuthGroup || inOnboarding) {
       router.replace(isProvider ? '/(provider)' : '/(app)');

@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Das Auto Spa",
-    "slug": "das-auto-spa",
+    "slug": "das-auto-spa-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -19,7 +19,13 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO"
       ]
     },
     "web": {
@@ -44,6 +50,13 @@
         }
       ],
       [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow Das Auto Spa to access your photos to save payment QR codes.",
+          "savePhotosPermission": "Allow Das Auto Spa to save payment QR codes to your photos."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#208AEF",
@@ -52,7 +65,8 @@
             "imageWidth": 76
           }
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -61,7 +75,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "8cfda04a-bfe6-464e-aa9f-5d521aa4b1be"
+        "projectId": "11ab3aa3-16bd-443b-85b2-187012dcd6be"
       }
     },
     "owner": "ammarmuaz"

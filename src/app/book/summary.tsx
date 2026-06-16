@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,9 +13,9 @@ import {
   TextInput,
   View,
   useColorScheme,
+  useWindowDimensions,
 } from 'react-native';
-
-const WH = Dimensions.get('window').height;
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MiniCalendar } from '@/components/mini-calendar';
 import { formatDateWithWeekday } from '@/lib/format-date';
@@ -67,6 +67,8 @@ type EditModal = 'car' | 'service' | 'schedule' | null;
 export default function BookingSummaryScreen() {
   const router = useRouter();
   const isDark = useColorScheme() === 'dark';
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const dimColor = isDark ? '#b8b8b8' : '#717182';
   const inkColor = isDark ? '#e2e2e2' : '#111827';
   const { draft, updateDraft } = useBookingDraft();
@@ -74,6 +76,7 @@ export default function BookingSummaryScreen() {
   const total = (service?.price ?? 0) + (schedule?.travelFee ?? 0);
 
   const [editModal, setEditModal] = useState<EditModal>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   // ── Car edit state ──────────────────────────────────────────
   const [eBrand, setEBrand] = useState('');
@@ -95,6 +98,31 @@ export default function BookingSummaryScreen() {
   const [eSlot, setESlot] = useState('');
   const [bookedSlots, setBookedSlots] = useState<Set<string>>(new Set());
   const [slotsLoading, setSlotsLoading] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, event => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  function getSheetHeight(expandedRatio: number) {
+    const defaultHeight = windowHeight * expandedRatio;
+    if (keyboardHeight === 0) return defaultHeight;
+
+    const visibleAboveKeyboard = windowHeight - keyboardHeight - insets.top - 12;
+    const keyboardAwareHeight = Math.max(320, visibleAboveKeyboard);
+    return Math.min(defaultHeight, keyboardAwareHeight);
+  }
 
   function openEdit(modal: EditModal) {
     if (modal === 'car' && carDetails) {
@@ -152,7 +180,16 @@ export default function BookingSummaryScreen() {
   function saveSchedule() {
     if (!eArea || !eAddress.trim() || !eDate || !eSlot) return;
     const fee = getTravelFee(eArea);
-    updateDraft({ schedule: { address: [eAddress.trim(), eArea].join(', '), selectedArea: eArea, date: eDate, timeSlot: eSlot, travelFee: fee } });
+    updateDraft({
+      schedule: {
+        address: [eAddress.trim(), eArea].join(', '),
+        selectedArea: eArea,
+        postcode: schedule?.postcode ?? '',
+        date: eDate,
+        timeSlot: eSlot,
+        travelFee: fee,
+      },
+    });
     setEditModal(null);
   }
 
@@ -279,13 +316,17 @@ export default function BookingSummaryScreen() {
           EDIT MODAL — Car Details
       ══════════════════════════════════════════════════════════ */}
       <Modal visible={editModal === 'car'} animationType="slide" transparent presentationStyle="overFullScreen">
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <View style={{ height: WH * 0.78, backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <KeyboardAvoidingView
+            behavior="height"
+            style={{ flex: 1, justifyContent: 'flex-end' }}>
+            <View style={{ height: getSheetHeight(0.78), backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
               <ModalHeader title="Edit Car Details" onClose={() => setEditModal(null)} isDark={isDark} />
               <ScrollView
                 style={{ flex: 1 }}
+                automaticallyAdjustKeyboardInsets
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="interactive"
                 contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, gap: 14 }}>
 
                 <ModalField label="Car Brand">
@@ -343,7 +384,7 @@ export default function BookingSummaryScreen() {
       ══════════════════════════════════════════════════════════ */}
       <Modal visible={editModal === 'service'} animationType="slide" transparent presentationStyle="overFullScreen">
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <View style={{ height: WH * 0.75, backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
+          <View style={{ height: windowHeight * 0.75, backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
             <ModalHeader title="Edit Service Package" onClose={() => setEditModal(null)} isDark={isDark} />
             {servicesLoading ? (
               <ActivityIndicator color={isDark ? '#e2e2e2' : '#111827'} style={{ marginVertical: 40 }} />
@@ -391,12 +432,16 @@ export default function BookingSummaryScreen() {
           EDIT MODAL — Schedule & Location
       ══════════════════════════════════════════════════════════ */}
       <Modal visible={editModal === 'schedule'} animationType="slide" transparent presentationStyle="overFullScreen">
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <View style={{ height: WH * 0.9, backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <KeyboardAvoidingView
+            behavior="height"
+            style={{ flex: 1, justifyContent: 'flex-end' }}>
+            <View style={{ height: getSheetHeight(0.9), backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
               <ModalHeader title="Edit Schedule & Location" onClose={() => setEditModal(null)} isDark={isDark} />
               <ScrollView
                 keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                keyboardDismissMode="interactive"
                 style={{ flex: 1 }}
                 contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 48, gap: 18 }}>
 

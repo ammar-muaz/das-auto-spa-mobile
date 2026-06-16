@@ -247,7 +247,7 @@ export default function ProviderProfileScreen() {
               )}
               {APPEARANCE_TABS.map(({ key, icon }) => (
                 <Pressable key={key} onPress={() => applyScheme(key)} style={{ flex: 1, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 7 }}>
-                  <Ionicons name={icon as any} size={15} color={appScheme === key ? inkColor : dimColor} />
+                  <Ionicons name={icon as any} size={15} color={appScheme === key ? (isDark ? '#111827' : inkColor) : dimColor} />
                 </Pressable>
               ))}
             </View>
@@ -343,15 +343,15 @@ export default function ProviderProfileScreen() {
 
       {/* ── Personal Info Modal ── */}
       <Modal visible={showPersonalInfo} animationType="slide" transparent presentationStyle="overFullScreen">
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <View style={{ backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+        <KeyboardAvoidingView behavior="height" style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <View style={{ backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 16, maxHeight: '88%' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: isDark ? '#3a3a3a' : '#f0f0f0' }}>
               <Text style={{ flex: 1, fontSize: 17, fontWeight: '700', color: inkColor }}>Personal Information</Text>
               <Pressable onPress={() => setShowPersonalInfo(false)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: isDark ? '#3a3a3a' : '#f3f4f6', alignItems: 'center', justifyContent: 'center' }}>
                 <Ionicons name="close" size={16} color={dimColor} />
               </Pressable>
             </View>
-            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, gap: 14 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 14 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" showsVerticalScrollIndicator={false}>
               <View style={{ gap: 6 }}>
                 <Text style={{ fontSize: 12, fontWeight: '600', color: dimColor }}>Full Name</Text>
                 <TextInput style={inputStyle} value={fullName} onChangeText={setFullName} autoCapitalize="words" placeholder="Enter your name" placeholderTextColor={dimColor} />
@@ -379,15 +379,15 @@ export default function ProviderProfileScreen() {
 
       {/* ── Change Password Modal ── */}
       <Modal visible={showChangePw} animationType="slide" transparent presentationStyle="overFullScreen">
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
-          <View style={{ backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+        <KeyboardAvoidingView behavior="height" style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
+          <View style={{ backgroundColor: isDark ? '#1a1a1a' : '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 16, maxHeight: '88%' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: isDark ? '#3a3a3a' : '#f0f0f0' }}>
               <Text style={{ flex: 1, fontSize: 17, fontWeight: '700', color: inkColor }}>Change Password</Text>
               <Pressable onPress={() => setShowChangePw(false)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: isDark ? '#3a3a3a' : '#f3f4f6', alignItems: 'center', justifyContent: 'center' }}>
                 <Ionicons name="close" size={16} color={dimColor} />
               </Pressable>
             </View>
-            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 14 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" showsVerticalScrollIndicator={false}>
               {([
                 { label: 'Current Password', value: currentPw, set: setCurrentPw, show: showCurrent, toggle: () => setShowCurrent(v => !v) },
                 { label: 'New Password',     value: newPw,     set: setNewPw,     show: showNew,     toggle: () => setShowNew(v => !v)     },

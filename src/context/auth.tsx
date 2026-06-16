@@ -7,20 +7,32 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { UserProfile } from '@/types';
 
-async function registerPushToken(userId: string) {
-  if (!Device.isDevice) return;
+export async function registerPushToken(userId: string) {
+  if (!Device.isDevice) return null;
   try {
-    const { status } = await Notifications.getPermissionsAsync();
-    if (status !== 'granted') return;
+    let { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') {
+      const requested = await Notifications.requestPermissionsAsync();
+      status = requested.status;
+    }
+    if (status !== 'granted') return null;
     const projectId =
       Constants.expoConfig?.extra?.eas?.projectId ??
       Constants.easConfig?.projectId;
-    if (!projectId) return;
+    if (!projectId) return null;
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
     if (token) {
-      await supabase.from('profiles').update({ push_token: token }).eq('id', userId);
+      const { error } = await supabase.from('profiles').update({ push_token: token }).eq('id', userId);
+      if (error) {
+        console.warn('Could not save push token', error.message);
+        return null;
+      }
+      return token;
     }
-  } catch {}
+  } catch (error) {
+    console.warn('Could not register push token', error);
+  }
+  return null;
 }
 
 interface AuthContextType {

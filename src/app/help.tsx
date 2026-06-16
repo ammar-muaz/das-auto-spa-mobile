@@ -215,7 +215,7 @@ export default function HelpScreen() {
               {section.steps.map((step, i) => (
                 <View key={i} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
                   <View style={{
-                    width: 22, height: 22, borderRadius: 11, shrink: 0,
+                    width: 22, height: 22, borderRadius: 11, flexShrink: 0,
                     backgroundColor: isDark ? '#3a3a3a' : '#f3f4f6',
                     alignItems: 'center', justifyContent: 'center', marginTop: 1,
                   }}>

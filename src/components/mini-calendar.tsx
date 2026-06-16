@@ -16,6 +16,7 @@ interface Props {
   textColor?: string;
   bgColor?: string;
   mutedColor?: string;
+  disabledDates?: string[];
 }
 
 function buildRows(cells: (number | null)[]): (number | null)[][] {
@@ -41,6 +42,7 @@ export function MiniCalendar({
   textColor = '#000',
   bgColor = '#F5F5F5',
   mutedColor = '#999',
+  disabledDates = [],
 }: Props) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -81,7 +83,7 @@ export function MiniCalendar({
 
   function isDisabled(day: number) {
     const d = cellDate(day);
-    return d < effectiveMin || d > effectiveMax;
+    return d < effectiveMin || d > effectiveMax || disabledDates.includes(toStr(day));
   }
 
   function isToday(day: number) {

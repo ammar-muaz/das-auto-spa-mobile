@@ -53,19 +53,23 @@ export default function RegisterScreen() {
       return;
     }
 
-    // Navigate immediately before auth state change triggers layout redirect
-    router.replace({ pathname: '/register-success', params: { email, name: fullName } });
-
-    // Fire and forget — don't await so navigation isn't delayed
     if (data.user) {
-      supabase.from('profiles').upsert({
+      const { error: profileError } = await supabase.from('profiles').upsert({
         id: data.user.id,
         email,
         full_name: fullName,
         phone,
         role: 'customer',
       });
+      if (profileError) {
+        setLoading(false);
+        Alert.alert('Registration failed', profileError.message);
+        return;
+      }
     }
+    setLoading(false);
+    router.replace({ pathname: '/register-success', params: { email, name: fullName } });
+
     fetch(`${API_URL}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
