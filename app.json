@@ -78,6 +78,12 @@
         "projectId": "11ab3aa3-16bd-443b-85b2-187012dcd6be"
       }
     },
-    "owner": "ammarmuaz"
+    "owner": "ammarmuaz",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/11ab3aa3-16bd-443b-85b2-187012dcd6be"
+    }
   }
 }

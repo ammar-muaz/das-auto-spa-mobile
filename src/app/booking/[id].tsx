@@ -98,24 +98,24 @@ function getReminderKeys(booking: BookingRow) {
   ].filter(Boolean)));
 }
 
-async function patchCustomerBooking(payloads: Record<string, unknown>[]) {
+async function sendCustomerBookingRequest(method: 'PATCH' | 'DELETE', payload: Record<string, unknown>) {
   const { data: { session } } = await supabase.auth.getSession();
   const token = session?.access_token;
   if (!token) throw new Error('Not authenticated');
 
-  let lastError = 'Request failed';
-  for (const payload of payloads) {
-    const res = await fetch(`${API_URL}/api/customer/bookings`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
-    });
+  const res = await fetch(`${API_URL}/api/customer/bookings`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
 
-    if (res.ok) return;
-    lastError = await res.text().catch(() => res.statusText);
+  if (!res.ok) {
+    const message = await res.text().catch(() => res.statusText);
+    console.warn('Customer booking request failed', method, message);
+    throw new Error(message);
   }
 
-  throw new Error(lastError);
+  return res.json().catch(() => null);
 }
 
 export default function BookingDetailScreen() {
@@ -280,33 +280,14 @@ export default function BookingDetailScreen() {
 
     setRescheduling(true);
     try {
-      await patchCustomerBooking([
-        {
-          action: 'reschedule',
-          id: booking.id,
-          scheduledDate: rescheduleDate,
-          timeSlot: rescheduleSlot,
-          scheduled_date: rescheduleDate,
-          time_slot: rescheduleSlot,
-        },
-        {
-          action: 'updateSchedule',
-          id: booking.id,
-          scheduledDate: rescheduleDate,
-          timeSlot: rescheduleSlot,
-          scheduled_date: rescheduleDate,
-          time_slot: rescheduleSlot,
-        },
-        {
-          id: booking.id,
-          scheduledDate: rescheduleDate,
-          timeSlot: rescheduleSlot,
-          scheduled_date: rescheduleDate,
-          time_slot: rescheduleSlot,
-        },
-      ]);
-    } catch {
+      await sendCustomerBookingRequest('PATCH', {
+        id: booking.id,
+        newDate: rescheduleDate,
+        newTimeSlot: rescheduleSlot,
+      });
+    } catch (error) {
       setRescheduling(false);
+      console.warn('Could not reschedule booking', error);
       Alert.alert('Error', 'Could not reschedule booking.');
       return;
     }
@@ -332,14 +313,10 @@ export default function BookingDetailScreen() {
         onPress: async () => {
           setCancelling(true);
           try {
-            await patchCustomerBooking([
-              { action: 'cancel', id },
-              { action: 'cancelBooking', id },
-              { action: 'updateStatus', id, status: 'Cancelled' },
-              { id, status: 'Cancelled' },
-            ]);
-          } catch {
+            await sendCustomerBookingRequest('DELETE', { id });
+          } catch (error) {
             setCancelling(false);
+            console.warn('Could not cancel booking', error);
             Alert.alert('Error', 'Could not cancel booking.');
             return;
           }
