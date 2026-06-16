@@ -15,12 +15,12 @@ const BLOB_STYLES = [
 ];
 
 const BLOB_ANIM_CONFIGS = [
-  { fromX:  -8, toX:   8, fromY: -10, toY:   6, fromS: 0.97, toS: 1.03, durX:  9000, durY: 11000, durS: 14000, delay:    0 },
-  { fromX:   6, toX: -10, fromY:  -6, toY:  10, fromS: 0.99, toS: 1.04, durX: 11000, durY:  9000, durS: 16000, delay: 1400 },
-  { fromX: -10, toX:   6, fromY:   8, toY:  -8, fromS: 0.96, toS: 1.02, durX: 13000, durY: 10000, durS: 12000, delay:  900 },
-  { fromX:   8, toX:  -6, fromY:  -8, toY:  10, fromS: 0.98, toS: 1.03, durX: 10000, durY: 13000, durS: 15000, delay: 2200 },
-  { fromX:  -6, toX:  10, fromY:  10, toY:  -6, fromS: 1.01, toS: 0.97, durX: 12000, durY:  9500, durS: 13000, delay:  600 },
-  { fromX:   7, toX:  -8, fromY: -10, toY:   7, fromS: 0.98, toS: 1.02, durX:  9500, durY: 12000, durS: 11000, delay: 1800 },
+  { fromX:  -8, toX:   8, fromY: -10, toY:   6, fromS: 0.97, toS: 1.03, durX:  7200, durY:  8800, durS: 11200, delay:    0 },
+  { fromX:   6, toX: -10, fromY:  -6, toY:  10, fromS: 0.99, toS: 1.04, durX:  8800, durY:  7200, durS: 12800, delay: 1400 },
+  { fromX: -10, toX:   6, fromY:   8, toY:  -8, fromS: 0.96, toS: 1.02, durX: 10400, durY:  8000, durS:  9600, delay:  900 },
+  { fromX:   8, toX:  -6, fromY:  -8, toY:  10, fromS: 0.98, toS: 1.03, durX:  8000, durY: 10400, durS: 12000, delay: 2200 },
+  { fromX:  -6, toX:  10, fromY:  10, toY:  -6, fromS: 1.01, toS: 0.97, durX:  9600, durY:  7600, durS: 10400, delay:  600 },
+  { fromX:   7, toX:  -8, fromY: -10, toY:   7, fromS: 0.98, toS: 1.02, durX:  7600, durY:  9600, durS:  8800, delay: 1800 },
 ];
 
 export default function WelcomeScreen() {
